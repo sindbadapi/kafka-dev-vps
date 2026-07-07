@@ -1,0 +1,65 @@
+name: kafka-dev
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:${KAFKA_IMAGE_TAG:-7.6.1}
+    hostname: kafka
+    restart: unless-stopped
+    mem_limit: ${KAFKA_MEM_LIMIT:-1g}
+    environment:
+      # KRaft mode: single-node Kafka without ZooKeeper.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+
+      # INTERNAL is used by containers. EXTERNAL is used by developer machines.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://${KAFKA_ADVERTISED_HOST}:${KAFKA_PUBLIC_PORT:-9092}
+
+      # Single broker development settings.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: ${KAFKA_AUTO_CREATE_TOPICS_ENABLE:-true}
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256M -Xmx512M}
+    ports:
+      - "${KAFKA_BIND_ADDRESS:-0.0.0.0}:${KAFKA_PUBLIC_PORT:-9092}:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "kafka-broker-api-versions",
+          "--bootstrap-server",
+          "localhost:19092",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:${KAFKA_UI_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: ${KAFKA_UI_MEM_LIMIT:-512m}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: ${KAFKA_UI_CLUSTER_NAME:-dev}
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USER}
+      SPRING_SECURITY_USER_PASSWORD: ${KAFKA_UI_PASS}
+      DYNAMIC_CONFIG_ENABLED: "false"
+    ports:
+      - "${KAFKA_UI_BIND_ADDRESS:-0.0.0.0}:${KAFKA_UI_PUBLIC_PORT:-8080}:8080"
+
+volumes:
+  kafka-data:
